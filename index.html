@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Dungeon Chronicle: True Towers</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            background-color: #0d1117;
+            color: #e6edf3;
+            font-family: sans-serif;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+        .stats-panel { background: rgba(22, 27, 34, 0.95); backdrop-filter: blur(10px); }
+        .hp-bar { transition: width 0.1s linear; }
+        
+        .damage-popup {
+            position: absolute;
+            pointer-events: none;
+            animation: moveUp 0.6s ease-out forwards;
+            font-weight: 900;
+            z-index: 1000;
+            text-shadow: 2px 2px 0 #000;
+        }
+        @keyframes moveUp {
+            0% { transform: translateY(0) scale(1); opacity: 1; }
+            100% { transform: translateY(-120px) scale(1.8); opacity: 0; }
+        }
+
+        /* 警告フラッシュ */
+        .enemy-atk-flash {
+            animation: flashRed 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        @keyframes flashRed {
+            0% { filter: brightness(1); transform: scale(1); }
+            50% { filter: brightness(2.5) drop-shadow(0 0 30px red); transform: scale(1.1); }
+            100% { filter: brightness(1); transform: scale(1); }
+        }
+
+        .screen-shake {
+            animation: shakeAnim 0.15s ease-in-out 2;
+        }
+        @keyframes shakeAnim {
+            0%, 100% { transform: translate(0, 0); }
+            25% { transform: translate(8px, 4px); }
+            75% { transform: translate(-8px, -4px); }
+        }
+
+        .burst-active {
+            animation: burstAnim 0.1s infinite;
+            background: radial-gradient(circle, rgba(255,100,0,0.2) 0%, transparent 70%);
+        }
+        @keyframes burstAnim {
+            0% { transform: translate(1px, 1px); }
+            50% { transform: translate(-1px, -1px); }
+            100% { transform: translate(1px, -1px); }
+        }
+        
+        .hidden-screen { display: none !important; }
+        .btn-active:active { transform: scale(0.92); }
+    </style>
+</head>
+<body class="flex flex-col h-screen select-none">
+
+    <!-- HOME SCREEN -->
+    <div id="screen-home" class="flex-grow flex flex-col p-6 overflow-y-auto">
+        <div class="text-center mt-8 mb-10">
+            <h1 class="text-4xl font-black italic tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 to-red-600">
+                DUNGEON CHRONICLE
+            </h1>
+            <div id="home-title-badge" class="inline-block px-3 py-1 mt-2 rounded-full bg-blue-900/40 text-xs font-bold text-blue-300 border border-blue-500/30">
+                ---
+            </div>
+        </div>
+
+        <div class="space-y-4 mb-8">
+            <button onclick="startBattle('normal')" class="w-full py-6 bg-gradient-to-r from-blue-700 to-blue-500 rounded-2xl font-black text-xl shadow-lg btn-active flex flex-col items-center border-b-4 border-blue-900">
+                <span>普通の塔</span>
+                <span class="text-[10px] opacity-90 font-bold">【予兆あり】 初心者向け</span>
+            </button>
+            
+            <button onclick="startBattle('hard')" class="w-full py-6 bg-gradient-to-r from-gray-900 to-red-950 rounded-2xl font-black text-xl shadow-lg border border-red-500/50 btn-active flex flex-col items-center border-b-4 border-black">
+                <span class="text-red-500">死者の塔</span>
+                <span class="text-[10px] text-red-300 opacity-90 font-bold italic">【予兆なし】 報酬3倍 / 超絶難易度</span>
+            </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4 mb-8">
+            <div class="bg-gray-800/40 p-4 rounded-2xl flex flex-col items-center border border-gray-700">
+                <span class="text-[10px] text-gray-400 uppercase">Max Floor</span>
+                <span id="home-best-floor" class="text-2xl font-bold text-yellow-500">1</span>
+            </div>
+            <div class="bg-gray-800/40 p-4 rounded-2xl flex flex-col items-center border border-gray-700">
+                <span class="text-[10px] text-gray-400 uppercase">Total Souls</span>
+                <span id="home-souls" class="text-2xl font-bold text-purple-400">0</span>
+            </div>
+        </div>
+
+        <div class="flex gap-2">
+            <button onclick="openModal('screen-titles-modal')" class="flex-grow py-4 bg-gray-800 rounded-xl font-bold text-sm btn-active border border-gray-700">称号</button>
+            <button onclick="openModal('screen-shop-modal')" class="flex-grow py-4 bg-gray-800 rounded-xl font-bold text-sm btn-active border border-gray-700">強化</button>
+        </div>
+    </div>
+
+    <!-- BATTLE SCREEN -->
+    <div id="screen-battle" class="flex-grow flex flex-col hidden-screen">
+        <div class="stats-panel p-3 flex justify-between items-center border-b border-gray-700 z-50">
+            <button onclick="exitBattle()" class="text-gray-400 text-[10px] px-3 py-1 bg-gray-800 rounded border border-gray-700">撤退</button>
+            <div class="flex flex-col items-center">
+                <span id="tower-name-display" class="text-[8px] font-bold uppercase tracking-widest">---</span>
+                <span id="floor-num" class="text-xl font-black text-yellow-500 leading-none">1</span>
+            </div>
+            <div class="flex flex-col items-end">
+                <span id="battle-souls" class="text-lg font-bold text-purple-400 leading-none">0</span>
+                <span class="text-[8px] text-gray-500 font-bold uppercase">Souls</span>
+            </div>
+        </div>
+
+        <div id="battle-field" class="relative flex-grow flex flex-col items-center justify-center p-4 overflow-hidden">
+            <!-- 敵攻撃予兆 (普通の塔のみ) -->
+            <div id="enemy-gauge-wrap" class="absolute top-24 w-48 h-2 bg-black/50 rounded-full border border-gray-700 hidden overflow-hidden">
+                <div id="enemy-atk-gauge" class="h-full bg-yellow-400 w-0"></div>
+            </div>
+
+            <!-- プレイヤーHP -->
+            <div class="w-full max-w-xs absolute top-6">
+                <div class="flex justify-between mb-1 text-[10px] font-bold text-green-400 uppercase tracking-tighter">
+                    <span>Player HP</span>
+                    <span id="player-hp-val">100 / 100</span>
+                </div>
+                <div class="h-1.5 bg-black rounded-full overflow-hidden border border-gray-800">
+                    <div id="player-hp-bar" class="hp-bar h-full bg-green-500 w-full"></div>
+                </div>
+            </div>
+
+            <!-- 敵表示 -->
+            <div id="monster-container" class="relative flex flex-col items-center">
+                <div id="monster-target" class="text-9xl transition-transform duration-75 select-none cursor-pointer">
+                    <span id="monster-emoji">💧</span>
+                </div>
+                <div id="enemy-name" class="mt-4 font-black text-sm tracking-widest text-gray-400">ENEMY NAME</div>
+                <div class="w-40 h-1.5 bg-black rounded-full mt-2 overflow-hidden border border-gray-800">
+                    <div id="enemy-hp-bar" class="hp-bar h-full bg-red-600 w-full"></div>
+                </div>
+            </div>
+
+            <!-- バースト -->
+            <div class="w-64 mt-16">
+                <div class="h-4 bg-black rounded-full border border-orange-900 overflow-hidden p-[2px] shadow-inner">
+                    <div id="burst-bar" class="h-full bg-gradient-to-r from-orange-600 to-yellow-300 w-0 transition-all duration-300"></div>
+                </div>
+                <div class="text-[10px] text-orange-500 font-black mt-1 text-center tracking-[0.2em] uppercase">Burst Gauge</div>
+            </div>
+        </div>
+
+        <!-- アクション -->
+        <div class="stats-panel p-4 border-t border-gray-800 grid grid-cols-3 gap-2 pb-10">
+            <button id="btn-attack" class="btn-active flex flex-col items-center justify-center bg-red-950/30 border-2 border-red-600 rounded-2xl py-4 h-24">
+                <span class="text-2xl">⚔️</span>
+                <span class="font-black text-[10px] mt-1 text-red-500">ATTACK</span>
+            </button>
+            <button id="btn-defend" class="btn-active flex flex-col items-center justify-center bg-blue-950/30 border-2 border-blue-600 rounded-2xl py-4 h-24">
+                <span class="text-2xl">🛡️</span>
+                <span class="font-black text-[10px] mt-1 text-blue-500">DEFEND</span>
+            </button>
+            <button id="btn-burst" class="btn-active flex flex-col items-center justify-center bg-gray-900 border-2 border-gray-700 opacity-50 rounded-2xl py-4 h-24" disabled>
+                <span class="text-2xl">🔥</span>
+                <span class="font-black text-[10px] mt-1">BURST</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- MODALS -->
+    <div id="screen-titles-modal" class="fixed inset-0 bg-black/95 z-[100] hidden flex flex-col">
+        <div class="p-6 border-b border-gray-800 flex justify-between items-center">
+            <h2 class="text-xl font-black italic">ACHIEVEMENTS</h2>
+            <button onclick="closeModal('screen-titles-modal')" class="text-3xl">&times;</button>
+        </div>
+        <div id="titles-list" class="flex-grow overflow-y-auto p-4 space-y-3"></div>
+    </div>
+
+    <div id="screen-shop-modal" class="fixed inset-0 bg-black/95 z-[100] hidden flex flex-col">
+        <div class="p-6 border-b border-gray-800 flex justify-between items-center">
+            <h2 class="text-xl font-black italic">STRENGTHEN</h2>
+            <button onclick="closeModal('screen-shop-modal')" class="text-3xl">&times;</button>
+        </div>
+        <div class="p-8 text-center bg-purple-900/10">
+            <div id="shop-souls" class="text-4xl font-black text-purple-400">0</div>
+            <div class="text-[10px] text-gray-500 font-bold mt-1">AVAILABLE SOULS</div>
+        </div>
+        <div class="p-6 space-y-4">
+            <div class="bg-gray-900 p-4 rounded-xl flex justify-between items-center border border-gray-800">
+                <div>
+                    <div class="font-bold text-sm">攻撃力 Lv.<span id="lv-atk">1</span></div>
+                    <div class="text-[10px] text-gray-500">Base ATK +5</div>
+                </div>
+                <button onclick="buyUpgrade('atk')" class="bg-red-700 px-6 py-2 rounded-lg font-black text-xs btn-active">₵ <span id="cost-atk">15</span></button>
+            </div>
+            <div class="bg-gray-900 p-4 rounded-xl flex justify-between items-center border border-gray-800">
+                <div>
+                    <div class="font-bold text-sm">最大HP Lv.<span id="lv-hp">1</span></div>
+                    <div class="text-[10px] text-gray-500">Base HP +50</div>
+                </div>
+                <button onclick="buyUpgrade('hp')" class="bg-green-700 px-6 py-2 rounded-lg font-black text-xs btn-active">₵ <span id="cost-hp">15</span></button>
+            </div>
+        </div>
+    </div>
+
+<script>
+    // --- State ---
+    const state = {
+        mode: 'normal',
+        souls: 0,
+        bestFloor: 1,
+        floor: 1,
+        totalTaps: 0,
+        currentTitle: 'rookie',
+        unlockedTitles: ['rookie'],
+        player: {
+            lvAtk: 1, lvHp: 1, hp: 100, maxHp: 100, baseAtk: 10, weaponAtk: 0,
+            burst: 0, isDefending: false, isBursting: false
+        },
+        enemy: { hp: 50, maxHp: 50, atk: 10, name: 'SLIME', emoji: '💧' },
+        enemyAtkTimer: 0,
+        enemyAtkDuration: 3000,
+        lastFrameTime: 0
+    };
+
+    const TITLES = {
+        rookie: { name: "新米冒険者", desc: "冒険を始めたばかり", bonus: "なし", atk: 0, hp: 0 },
+        tapper: { name: "連打の鬼", desc: "累計100回タップ", bonus: "ATK +10", atk: 10, hp: 0, target: 100, cur: () => state.totalTaps, req: () => state.totalTaps >= 100 },
+        survivor: { name: "生存者", desc: "15階層に到達", bonus: "HP +150", atk: 0, hp: 150, target: 15, cur: () => state.bestFloor, req: () => state.bestFloor >= 15 },
+        dark_walker: { name: "死を歩む者", desc: "死者の塔 5階到達", bonus: "ATK +30", atk: 30, hp: 0, target: 5, cur: () => state._hardBest || 0, req: () => (state._hardBest || 0) >= 5 },
+        conqueror: { name: "覇王", desc: "50階層に到達", bonus: "ATK +100, HP +500", atk: 100, hp: 500, target: 50, cur: () => state.bestFloor, req: () => state.bestFloor >= 50 }
+    };
+
+    const monsterData = [
+        { e: '💧', n: 'SLIME' }, { e: '👺', n: 'GOBLIN' }, { e: '💀', n: 'SKELETON' }, 
+        { e: '🗿', n: 'GOLEM' }, { e: '👻', n: 'WRAITH' }, { e: '🐉', n: 'DRAGON' }
+    ];
+
+    // --- Core Logic ---
+    const getFinalAtk = () => state.player.baseAtk + state.player.weaponAtk + (TITLES[state.currentTitle].atk || 0);
+    const getFinalMaxHp = () => state.player.maxHp + (TITLES[state.currentTitle].hp || 0);
+
+    function startBattle(mode) {
+        state.mode = mode;
+        state.floor = 1;
+        state.player.hp = getFinalMaxHp();
+        state.player.burst = 0;
+        
+        const display = document.getElementById('tower-name-display');
+        display.textContent = mode === 'normal' ? 'Normal Tower' : 'Dead Tower';
+        display.className = mode === 'normal' ? 'text-[8px] font-bold text-blue-400 uppercase tracking-widest' : 'text-[8px] font-bold text-red-500 uppercase tracking-widest italic';
+        
+        document.getElementById('enemy-gauge-wrap').className = mode === 'normal' ? 'absolute top-24 w-48 h-2 bg-black/50 rounded-full border border-gray-700 overflow-hidden' : 'hidden';
+
+        document.getElementById('screen-home').classList.add('hidden-screen');
+        document.getElementById('screen-battle').classList.remove('hidden-screen');
+        
+        spawnEnemy();
+        updateUI();
+        
+        // Start Loop
+        state.lastFrameTime = performance.now();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function exitBattle() {
+        state.mode = 'home';
+        document.getElementById('screen-battle').classList.add('hidden-screen');
+        document.getElementById('screen-home').classList.remove('hidden-screen');
+        checkAchievements();
+        updateUI();
+    }
+
+    function spawnEnemy() {
+        const idx = Math.min(monsterData.length - 1, Math.floor((state.floor - 1) / 5));
+        const m = monsterData[idx];
+        const mult = state.mode === 'hard' ? 2.2 : 1.0;
+        const growth = Math.pow(1.25, state.floor - 1);
+        
+        state.enemy = {
+            maxHp: Math.floor(50 * growth * mult),
+            hp: Math.floor(50 * growth * mult),
+            atk: Math.floor(8 * Math.pow(1.15, state.floor - 1) * (state.mode === 'hard' ? 2.0 : 1.0)),
+            name: m.n + (state.mode === 'hard' ? ' (DEAD)' : ''), 
+            emoji: m.e
+        };
+        
+        state.enemyAtkTimer = 0;
+        // 普通の塔は3秒〜1.5秒、死者の塔は2秒〜1秒周期
+        const baseTime = state.mode === 'hard' ? 2000 : 3000;
+        state.enemyAtkDuration = Math.max(state.mode === 'hard' ? 1000 : 1500, baseTime - (state.floor * 50));
+        
+        document.getElementById('monster-emoji').textContent = m.e;
+        document.getElementById('enemy-name').textContent = state.enemy.name;
+    }
+
+    function gameLoop(now) {
+        if (state.mode === 'home') return;
+        
+        const deltaTime = now - state.lastFrameTime;
+        state.lastFrameTime = now;
+
+        if (state.enemy.hp > 0 && !state.player.isBursting) {
+            state.enemyAtkTimer += deltaTime;
+            
+            // ゲージの更新 (普通の塔)
+            if (state.mode === 'normal') {
+                const progress = (state.enemyAtkTimer / state.enemyAtkDuration) * 100;
+                document.getElementById('enemy-atk-gauge').style.width = Math.min(100, progress) + '%';
+            }
+
+            // 攻撃実行
+            if (state.enemyAtkTimer >= state.enemyAtkDuration) {
+                state.enemyAtkTimer = 0;
+                executeEnemyAttack();
+            }
+        }
+        
+        requestAnimationFrame(gameLoop);
+    }
+
+    async function executeEnemyAttack() {
+        const target = document.getElementById('monster-target');
+        // 攻撃予兆フラッシュ (死者の塔は一瞬)
+        target.classList.add('enemy-atk-flash');
+        
+        // 死者の塔は予兆から攻撃までが極めて短い
+        const reactionTime = state.mode === 'hard' ? 150 : 350;
+        await new Promise(r => setTimeout(r, reactionTime));
+        
+        if (state.mode === 'home' || state.enemy.hp <= 0) {
+            target.classList.remove('enemy-atk-flash');
+            return;
+        }
+
+        let dmg = state.enemy.atk;
+        if (state.player.isDefending) {
+            dmg = 0;
+            state.player.burst = Math.min(100, state.player.burst + 20);
+            createPopup("BLOCK", false, true);
+        } else {
+            state.player.hp -= dmg;
+            createPopup(dmg, false, true);
+            document.body.classList.add('screen-shake');
+            setTimeout(() => document.body.classList.remove('screen-shake'), 200);
+        }
+
+        updateUI();
+        target.classList.remove('enemy-atk-flash');
+
+        if (state.player.hp <= 0) {
+            alert("あなたは力尽きた...");
+            exitBattle();
+        }
+    }
+
+    // --- Actions ---
+    document.getElementById('btn-attack').onclick = () => {
+        if (state.player.isBursting) return;
+        state.totalTaps++;
+        playerDamageEnemy(1);
+    };
+
+    function playerDamageEnemy(mult) {
+        const base = getFinalAtk() * mult;
+        const isCrit = Math.random() < 0.15;
+        const dmg = Math.floor(base * (isCrit ? 2.5 : (0.9 + Math.random() * 0.2)));
+        
+        state.enemy.hp -= dmg;
+        state.player.burst = Math.min(100, state.player.burst + (mult === 1 ? 2 : 0));
+        
+        createPopup(dmg, isCrit, false);
+        const target = document.getElementById('monster-target');
+        target.style.transform = `scale(0.8) rotate(${Math.random() * 10 - 5}deg)`;
+        setTimeout(() => target.style.transform = 'scale(1) rotate(0)', 50);
+
+        if (state.enemy.hp <= 0) {
+            const soulBonus = state.mode === 'hard' ? 3 : 1;
+            state.souls += state.floor * 5 * soulBonus;
+            state.floor++;
+            state.bestFloor = Math.max(state.bestFloor, state.floor);
+            if(state.mode === 'hard') state._hardBest = Math.max(state._hardBest || 0, state.floor);
+            spawnEnemy();
+        }
+        updateUI();
+    }
+
+    const defBtn = document.getElementById('btn-defend');
+    const setDef = (val) => { 
+        state.player.isDefending = val; 
+        defBtn.classList.toggle('bg-blue-600', val);
+        defBtn.classList.toggle('border-white', val);
+    };
+    defBtn.onmousedown = () => setDef(true);
+    defBtn.onmouseup = () => setDef(false);
+    defBtn.ontouchstart = (e) => { e.preventDefault(); setDef(true); };
+    defBtn.ontouchend = () => setDef(false);
+
+    document.getElementById('btn-burst').onclick = async () => {
+        if (state.player.burst < 100 || state.player.isBursting) return;
+        state.player.isBursting = true;
+        state.player.burst = 0;
+        document.getElementById('battle-field').classList.add('burst-active');
+        
+        for (let i = 0; i < 30; i++) {
+            playerDamageEnemy(1.5);
+            await new Promise(r => setTimeout(r, 60));
+        }
+        
+        document.getElementById('battle-field').classList.remove('burst-active');
+        state.player.isBursting = false;
+        updateUI();
+    };
+
+    // --- Systems ---
+    function buyUpgrade(type) {
+        const lv = type === 'atk' ? state.player.lvAtk : state.player.lvHp;
+        const cost = lv * 15;
+        if (state.souls >= cost) {
+            state.souls -= cost;
+            if (type === 'atk') { state.player.lvAtk++; state.player.baseAtk += 5; }
+            else { state.player.lvHp++; state.player.maxHp += 50; }
+            updateUI();
+        }
+    }
+
+    function checkAchievements() {
+        Object.keys(TITLES).forEach(k => {
+            if (!state.unlockedTitles.includes(k) && TITLES[k].req()) state.unlockedTitles.push(k);
+        });
+    }
+
+    function openModal(id) {
+        if (id === 'screen-titles-modal') renderTitles();
+        document.getElementById(id).classList.remove('hidden');
+    }
+    const closeModal = (id) => document.getElementById(id).classList.add('hidden');
+
+    function renderTitles() {
+        const list = document.getElementById('titles-list');
+        list.innerHTML = '';
+        Object.keys(TITLES).forEach(k => {
+            const t = TITLES[k];
+            const has = state.unlockedTitles.includes(k);
+            const active = state.currentTitle === k;
+            const card = document.createElement('div');
+            card.className = `p-4 rounded-xl border-2 ${active ? 'border-blue-500 bg-blue-900/20' : 'border-gray-800 bg-gray-950'}`;
+            
+            let prog = '';
+            if(!has && t.target) {
+                const p = Math.min(100, (t.cur() / t.target) * 100);
+                prog = `<div class="mt-2 h-1 bg-gray-800 rounded-full overflow-hidden"><div class="h-full bg-blue-500" style="width:${p}%"></div></div>`;
+            }
+
+            card.innerHTML = `
+                <div class="flex justify-between items-center">
+                    <div>
+                        <div class="text-sm font-black ${has ? 'text-white' : 'text-gray-600'}">${has ? t.name : '？？？？'}</div>
+                        <div class="text-[10px] text-gray-500 font-bold">${t.desc}</div>
+                        ${has ? `<div class="text-[9px] text-yellow-500 mt-1 font-bold">BONUS: ${t.bonus}</div>` : ''}
+                    </div>
+                    ${has && !active ? `<button onclick="equipTitle('${k}')" class="bg-blue-600 px-4 py-1 rounded text-[10px] font-black italic">EQUIP</button>` : ''}
+                    ${active ? `<span class="text-blue-400 text-[10px] font-black italic">ACTIVE</span>` : ''}
+                </div>
+                ${prog}
+            `;
+            list.appendChild(card);
+        });
+    }
+
+    window.equipTitle = (k) => { state.currentTitle = k; renderTitles(); updateUI(); };
+
+    function createPopup(v, c, e) {
+        const p = document.createElement('div');
+        p.className = `damage-popup ${c ? 'text-yellow-400 text-2xl' : (e ? 'text-red-600 text-xl' : 'text-white')}`;
+        p.textContent = v;
+        p.style.left = (window.innerWidth/2 + (Math.random()-0.5)*150) + 'px';
+        p.style.top = (window.innerHeight/2 + (e ? -100 : 40)) + 'px';
+        document.body.appendChild(p);
+        setTimeout(() => p.remove(), 600);
+    }
+
+    function updateUI() {
+        document.getElementById('home-best-floor').textContent = state.bestFloor;
+        document.getElementById('home-souls').textContent = state.souls.toLocaleString();
+        document.getElementById('home-title-badge').textContent = TITLES[state.currentTitle].name;
+        
+        document.getElementById('floor-num').textContent = state.floor;
+        document.getElementById('battle-souls').textContent = state.souls.toLocaleString();
+        document.getElementById('player-hp-val').textContent = `${Math.ceil(state.player.hp)} / ${getFinalMaxHp()}`;
+        document.getElementById('player-hp-bar').style.width = `${(state.player.hp / getFinalMaxHp()) * 100}%`;
+        document.getElementById('enemy-hp-bar').style.width = `${(state.enemy.hp / state.enemy.maxHp) * 100}%`;
+        
+        document.getElementById('burst-bar').style.width = `${state.player.burst}%`;
+        const b = document.getElementById('btn-burst');
+        b.disabled = state.player.burst < 100;
+        b.className = `btn-active flex flex-col items-center justify-center rounded-2xl py-4 h-24 border-2 transition-all ${b.disabled ? 'bg-gray-900 border-gray-700 opacity-50' : 'bg-orange-600 border-yellow-300 shadow-[0_0_20px_rgba(255,165,0,0.5)] animate-pulse'}`;
+
+        document.getElementById('shop-souls').textContent = state.souls.toLocaleString();
+        document.getElementById('lv-atk').textContent = state.player.lvAtk;
+        document.getElementById('cost-atk').textContent = state.player.lvAtk * 15;
+        document.getElementById('lv-hp').textContent = state.player.lvHp;
+        document.getElementById('cost-hp').textContent = state.player.lvHp * 15;
+    }
+
+    updateUI();
+</script>
+</body>
+</html>
